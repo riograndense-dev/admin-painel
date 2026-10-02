@@ -37,7 +37,7 @@ function imageFileToDataUrl(file) {
     reader.readAsDataURL(file)
   })
 }
-
+//isso aq
 async function request(path, { token, ...options } = {}) {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
