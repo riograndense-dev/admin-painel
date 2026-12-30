@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { KeyRound, LogOut, Plus, Search, ShieldCheck, Users, UserRound, Store, Pencil, Trash2, X, Eye, EyeOff, RefreshCw, Moon, Sun, Upload, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react'
+import * as api from './api'
 import './App.css'
 
-const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
-const TOKEN_KEY = 'admin_access_token'
 const THEME_KEY = 'admin_theme'
 const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
@@ -37,24 +36,6 @@ function imageFileToDataUrl(file) {
     reader.readAsDataURL(file)
   })
 }
-//isso aq
-async function request(path, { token, ...options } = {}) {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  })
-  const data = response.status === 204 ? null : await response.json().catch(() => null)
-  if (!response.ok) {
-    const detail = data?.detail
-    const message = Array.isArray(detail) ? detail.map((item) => item.msg).join(', ') : detail
-    throw new Error(message || `Falha na requisição (${response.status})`)
-  }
-  return data
-}
 
 const sections = {
   funcionarios: { title: 'Funcionários', singular: 'funcionário', icon: UserRound, endpoint: '/admin/funcionarios' },
@@ -72,7 +53,7 @@ function ThemeButton({ theme, onToggle }) {
   return <button type="button" className="icon-button theme-toggle" onClick={onToggle} aria-label={dark ? 'Usar tema claro' : 'Usar tema escuro'} title={dark ? 'Tema claro' : 'Tema escuro'}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
 }
 
-function Login({ onLogin, theme, onToggleTheme }) {
+function Login({ onLogin, message, theme, onToggleTheme }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -84,17 +65,8 @@ function Login({ onLogin, theme, onToggleTheme }) {
     setLoading(true)
     setError('')
     try {
-      const body = new URLSearchParams({ username, password })
-      const response = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.detail || 'Usuário ou senha inválidos')
-      const token = data.access_token || data.token
-      if (!token) throw new Error('A API não retornou um token de acesso')
-      onLogin(token)
+      await api.login(username, password)
+      onLogin()
     } catch (err) {
       setError(err.message || 'Não foi possível entrar. Verifique a conexão com a API.')
     } finally {
@@ -115,7 +87,7 @@ function Login({ onLogin, theme, onToggleTheme }) {
           <label>Senha
             <span className="password-field"><input autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Sua senha" required /><button type="button" className="icon-button reveal" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span>
           </label>
-          {error && <div className="notice error" role="alert">{error}</div>}
+          {(error || message) && <div className="notice error" role="alert">{error || message}</div>}
           <button className="button primary login-submit" disabled={loading}>{loading ? 'Entrando…' : 'Entrar no painel'}<span aria-hidden="true">→</span></button>
         </form>
         <div className="login-foot"><KeyRound size={14} /> Acesso protegido para administradores</div>
@@ -157,16 +129,15 @@ function Editor({ section, initial, onClose, onSave, busy }) {
 
   async function submit(event) {
     event.preventDefault()
-    const payload = { ...form }
+    // Envia só os campos do contrato; a resposta traz extras como ID e celular.
+    const payload = Object.fromEntries(Object.keys(emptyForm(section)).map((key) => [key, form[key]]))
     if (section === 'funcionarios') {
-      delete payload.id
       if (payload.codusur === '') payload.codusur = null
       else if (payload.codusur != null) payload.codusur = Number(payload.codusur)
       if (payload.codsupervisor === '') payload.codsupervisor = null
       else if (payload.codsupervisor != null) payload.codsupervisor = Number(payload.codsupervisor)
       if (editing && !payload.senha) delete payload.senha
     } else if (section === 'clientes') {
-      delete payload.ID
       if (editing) delete payload.CODCLI
       if (payload.CODUSUR === '') payload.CODUSUR = null
       else if (payload.CODUSUR != null) payload.CODUSUR = Number(payload.CODUSUR)
@@ -176,7 +147,8 @@ function Editor({ section, initial, onClose, onSave, busy }) {
       if (editing) delete payload.CODUSUR
       else payload.CODUSUR = Number(payload.CODUSUR)
       if (!payload.FOTO) payload.FOTO = null
-      if (!payload.TELEFONE) payload.TELEFONE = null
+      // No PUT, "" é o que limpa o telefone.
+      if (!payload.TELEFONE) payload.TELEFONE = editing ? '' : null
     }
     setSaveError('')
     try { await onSave(payload) }
@@ -231,9 +203,9 @@ function Toggle({ enabled, disabled, onChange }) {
 
 function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || '')
   const [user, setUser] = useState(null)
   const [authState, setAuthState] = useState('checking')
+  const [authMessage, setAuthMessage] = useState('')
   const [section, setSection] = useState('funcionarios')
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(false)
@@ -252,32 +224,50 @@ function App() {
 
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark')
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY)
-    setToken('')
+  const showLogin = useCallback((message = '') => {
     setUser(null)
+    setRows([])
+    setEditor(null)
+    setNotice(null)
+    setAuthMessage(message)
     setAuthState('login')
   }, [])
 
-  useEffect(() => {
-    if (!token) { setAuthState('login'); return }
-    let active = true
-    request('/auth/me', { token }).then((profile) => {
-      if (!active) return
-      if (!hasAdminRole(profile)) { setAuthState('forbidden'); setUser(profile); return }
+  const logout = useCallback(async () => {
+    showLogin()
+    try { await api.logout() }
+    catch { setAuthMessage('Não foi possível encerrar a sessão no servidor. Verifique a conexão, entre e saia novamente.') }
+  }, [showLogin])
+
+  const checkSession = useCallback(async () => {
+    setAuthState('checking')
+    try {
+      const profile = await api.request('/auth/me')
       setUser(profile)
-      setAuthState('ready')
-    }).catch(() => { if (active) logout() })
-    return () => { active = false }
-  }, [token, logout])
+      setAuthState(hasAdminRole(profile) ? 'ready' : 'forbidden')
+    } catch (error) {
+      if (error instanceof api.SessionExpiredError) return
+      setAuthMessage(error.message)
+      setAuthState('error')
+    }
+  }, [])
+
+  useEffect(() => {
+    api.setSessionExpiredHandler((hadSession) => showLogin(hadSession ? 'Sua sessão expirou. Entre novamente.' : ''))
+    checkSession()
+  }, [checkSession, showLogin])
 
   const loadRows = useCallback(async () => {
-    if (authState !== 'ready' || !token) return
+    if (authState !== 'ready') return
     setLoading(true)
-    try { setRows(await request(sections[section].endpoint, { token }) || []) }
-    catch (error) { setNotice({ type: 'error', text: error.message }); setRows([]) }
+    try { setRows(await api.request(sections[section].endpoint) || []) }
+    catch (error) {
+      if (error instanceof api.SessionExpiredError) return
+      setNotice({ type: 'error', text: error.message })
+      setRows([])
+    }
     finally { setLoading(false) }
-  }, [authState, section, token])
+  }, [authState, section])
 
   useEffect(() => { loadRows() }, [loadRows])
   useEffect(() => { setSearch(''); setPage(1) }, [section])
@@ -300,12 +290,6 @@ function App() {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
-  function login(nextToken) {
-    localStorage.setItem(TOKEN_KEY, nextToken)
-    setToken(nextToken)
-    setAuthState('checking')
-  }
-
   async function saveRecord(payload) {
     setSaving(true)
     try {
@@ -317,11 +301,11 @@ function App() {
         const id = section === 'funcionarios' ? current.id : section === 'clientes' ? current.CODCLI : current.CODUSUR
         path += `/${encodeURIComponent(id)}`
       }
-      await request(path, { token, method, body: JSON.stringify(payload) })
+      await api.request(path, { method, body: JSON.stringify(payload) })
       setEditor(null)
       setNotice({ type: 'success', text: `${sections[section].singular[0].toUpperCase()}${sections[section].singular.slice(1)} ${current ? 'atualizado' : 'criado'} com sucesso.` })
       await loadRows()
-    } catch (error) { setNotice({ type: 'error', text: error.message }); throw error }
+    } catch (error) { if (!(error instanceof api.SessionExpiredError)) setNotice({ type: 'error', text: error.message }); throw error }
     finally { setSaving(false) }
   }
 
@@ -331,25 +315,26 @@ function App() {
     if (!window.confirm(`Excluir ${sections[section].singular} “${label}”? Esta ação não pode ser desfeita.`)) return
     setBusyId(id)
     try {
-      await request(`${sections[section].endpoint}/${encodeURIComponent(id)}`, { token, method: 'DELETE' })
+      await api.request(`${sections[section].endpoint}/${encodeURIComponent(id)}`, { method: 'DELETE' })
       setNotice({ type: 'success', text: 'Cadastro excluído com sucesso.' })
       await loadRows()
-    } catch (error) { setNotice({ type: 'error', text: error.message }) }
+    } catch (error) { if (!(error instanceof api.SessionExpiredError)) setNotice({ type: 'error', text: error.message }) }
     finally { setBusyId(null) }
   }
 
   async function togglePermission(row) {
     setBusyId(row.CODCLI)
     try {
-      await request(`/admin/clientes/${encodeURIComponent(row.CODCLI)}`, { token, method: 'PUT', body: JSON.stringify({ PERMISSAO: !row.PERMISSAO }) })
+      await api.request(`/admin/clientes/${encodeURIComponent(row.CODCLI)}`, { method: 'PUT', body: JSON.stringify({ PERMISSAO: !row.PERMISSAO }) })
       setRows((current) => current.map((item) => item.CODCLI === row.CODCLI ? { ...item, PERMISSAO: !row.PERMISSAO } : item))
       setNotice({ type: 'success', text: `Acesso ao portal ${row.PERMISSAO ? 'desativado' : 'ativado'}.` })
-    } catch (error) { setNotice({ type: 'error', text: error.message }) }
+    } catch (error) { if (!(error instanceof api.SessionExpiredError)) setNotice({ type: 'error', text: error.message }) }
     finally { setBusyId(null) }
   }
 
   if (authState === 'checking') return <div className="loading-screen"><span className="spinner" />Verificando acesso administrativo…</div>
-  if (authState === 'login') return <Login onLogin={login} theme={theme} onToggleTheme={toggleTheme} />
+  if (authState === 'login') return <Login onLogin={checkSession} message={authMessage} theme={theme} onToggleTheme={toggleTheme} />
+  if (authState === 'error') return <main className="login-page"><div className="login-theme"><ThemeButton theme={theme} onToggle={toggleTheme} /></div><section className="login-card access-denied"><div className="brand-mark muted"><ShieldCheck size={23} /></div><div className="eyebrow">FALHA DE CONEXÃO</div><h1>Não foi possível verificar o acesso</h1><p className="login-copy">{authMessage}</p><button className="button primary" onClick={checkSession}><RefreshCw size={16} /> Tentar novamente</button></section></main>
   if (authState === 'forbidden') return <main className="login-page"><div className="login-theme"><ThemeButton theme={theme} onToggle={toggleTheme} /></div><section className="login-card access-denied"><div className="brand-mark muted"><ShieldCheck size={23} /></div><div className="eyebrow">ACESSO RESTRITO</div><h1>Sem permissão</h1><p className="login-copy">Esta área está disponível apenas para usuários com perfil administrador.</p><button className="button secondary" onClick={logout}><LogOut size={16} /> Sair da conta</button></section></main>
 
   const activeSection = sections[section]
