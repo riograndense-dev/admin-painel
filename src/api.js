@@ -19,6 +19,11 @@ export class SessionExpiredError extends Error {
   }
 }
 
+// A API devolve imagens como caminho relativo (/vendedores/1/imagem?v=...).
+export function imageUrl(src) {
+  return src?.startsWith('/') ? `${API_URL}${src}` : src
+}
+
 export function setSessionExpiredHandler(handler) {
   onSessionExpired = handler
 }

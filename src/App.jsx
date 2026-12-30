@@ -4,6 +4,8 @@ import * as api from './api'
 import './App.css'
 
 const THEME_KEY = 'admin_theme'
+// A API também aceita 'supervisor', mas nenhuma rota dá acesso a esse perfil.
+const ROLES = { user: 'Usuário', manager: 'Gerente', admin: 'Administrador' }
 const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
 function imageFileToDataUrl(file) {
@@ -97,7 +99,7 @@ function Login({ onLogin, message, theme, onToggleTheme }) {
 }
 
 function emptyForm(section) {
-  if (section === 'funcionarios') return { usuario: '', senha: '', role: 'funcionario', codusur: '', codsupervisor: '' }
+  if (section === 'funcionarios') return { usuario: '', senha: '', role: 'user', codusur: '', codsupervisor: '' }
   if (section === 'clientes') return { CODCLI: '', NUMDOC: '', SENHA: '', NOME: '', PERMISSAO: false, CODUSUR: '' }
   return { CODUSUR: '', NOME: '', FOTO: '', TELEFONE: '' }
 }
@@ -109,8 +111,8 @@ function Editor({ section, initial, onClose, onSave, busy }) {
   const [saveError, setSaveError] = useState('')
   const [processingPhoto, setProcessingPhoto] = useState(false)
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
-  const input = (key, label, options = {}) => <label key={key}>{label}<input type={options.type || 'text'} value={form[key] ?? ''} onChange={(event) => set(key, event.target.value)} placeholder={options.placeholder || ''} required={options.required} autoComplete={options.autoComplete} /></label>
-  const numberInput = (key, label) => <label key={key}>{label}<input type="number" value={form[key] ?? ''} onChange={(event) => set(key, event.target.value)} /></label>
+  const input = (key, label, options = {}) => <label key={key}>{label}<input type={options.type || 'text'} value={form[key] ?? ''} onChange={(event) => set(key, event.target.value)} placeholder={options.placeholder || ''} required={options.required} maxLength={options.maxLength} autoComplete={options.autoComplete} /></label>
+  const numberInput = (key, label, required = false) => <label key={key}>{label}<input type="number" value={form[key] ?? ''} onChange={(event) => set(key, event.target.value)} required={required} /></label>
 
   async function selectPhoto(event) {
     const file = event.target.files?.[0]
@@ -161,27 +163,27 @@ function Editor({ section, initial, onClose, onSave, busy }) {
       <form onSubmit={submit} className="editor-form">
         {saveError && <div className="notice error" role="alert">{saveError}</div>}
         {section === 'funcionarios' && <>
-          {input('usuario', 'Usuário', { required: true })}
+          {input('usuario', 'Usuário', { required: true, maxLength: 20 })}
           <label>{editing ? 'Nova senha (opcional)' : 'Senha'}<span className="password-field"><input type={showPassword ? 'text' : 'password'} value={form.senha} onChange={(event) => set('senha', event.target.value)} required={!editing} /> <button type="button" className="icon-button reveal" onClick={() => setShowPassword(!showPassword)} aria-label="Alternar visibilidade da senha">{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
-          {input('role', 'Perfil', { required: true, placeholder: 'Ex.: funcionario' })}
+          <label>Perfil<select value={form.role} onChange={(event) => set('role', event.target.value)} required>{Object.entries(ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <div className="form-grid">{numberInput('codusur', 'Código do vendedor')}{numberInput('codsupervisor', 'Código do supervisor')}</div>
         </>}
         {section === 'clientes' && <>
-          {!editing && numberInput('CODCLI', 'Código do cliente')}
-          {input('NOME', 'Nome', { required: !editing })}
-          {input('NUMDOC', 'CPF ou CNPJ', { required: !editing })}
+          {!editing && numberInput('CODCLI', 'Código do cliente', true)}
+          {input('NOME', 'Nome', { required: true, maxLength: 80 })}
+          {input('NUMDOC', 'CPF ou CNPJ', { required: true, maxLength: 80 })}
           <label>{editing ? 'Nova senha (opcional)' : 'Senha do portal'}<span className="password-field"><input type={showPassword ? 'text' : 'password'} value={form.SENHA} onChange={(event) => set('SENHA', event.target.value)} required={!editing} /><button type="button" className="icon-button reveal" onClick={() => setShowPassword(!showPassword)} aria-label="Alternar visibilidade da senha">{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
           {numberInput('CODUSUR', 'Código do vendedor responsável')}
           <label className="checkbox-line"><input type="checkbox" checked={Boolean(form.PERMISSAO)} onChange={(event) => set('PERMISSAO', event.target.checked)} /> Permitir acesso ao portal do cliente</label>
         </>}
         {section === 'vendedores' && <>
-          {!editing && numberInput('CODUSUR', 'Código do vendedor')}
-          {input('NOME', 'Nome', { required: true })}
+          {!editing && numberInput('CODUSUR', 'Código do vendedor', true)}
+          {input('NOME', 'Nome', { required: true, maxLength: 80 })}
           {input('TELEFONE', 'Telefone')}
           <div className="photo-field">
             <span className="field-label">Foto do vendedor</span>
             <div className="photo-picker">
-              <div className="photo-preview">{form.FOTO ? <img src={form.FOTO} alt="Prévia da foto do vendedor" /> : <ImageIcon size={25} />}</div>
+              <div className="photo-preview">{form.FOTO ? <img src={api.imageUrl(form.FOTO)} alt="Prévia da foto do vendedor" /> : <ImageIcon size={25} />}</div>
               <div className="photo-options">
                 <label className="button secondary upload-button"><Upload size={15} /> {processingPhoto ? 'Processando…' : 'Escolher imagem'}<input type="file" accept="image/*" onChange={selectPhoto} disabled={processingPhoto} /></label>
                 <small>JPG, PNG ou WebP, até 5 MB. A imagem será reduzida para até 800 px.</small>
@@ -189,7 +191,6 @@ function Editor({ section, initial, onClose, onSave, busy }) {
               </div>
             </div>
           </div>
-          <label>Ou informe a URL da foto<input type="url" value={String(form.FOTO || '').startsWith('data:') ? '' : form.FOTO || ''} onChange={(event) => set('FOTO', event.target.value)} placeholder={String(form.FOTO || '').startsWith('data:') ? 'Imagem selecionada acima' : 'https://...'} /></label>
         </>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancelar</button><button className="button primary" disabled={busy || processingPhoto}>{busy ? 'Salvando…' : editing ? 'Salvar alterações' : 'Criar cadastro'}</button></div>
       </form>
@@ -359,9 +360,9 @@ function App() {
           {loading ? <div className="table-state"><span className="spinner" />Carregando cadastros…</div> : filteredRows.length === 0 ? <div className="table-state empty"><div className="empty-icon"><ActiveIcon size={23} /></div><strong>{search ? 'Nenhum resultado encontrado' : 'Nenhum cadastro por aqui'}</strong><span>{search ? 'Tente buscar por outro termo.' : 'Crie um novo cadastro para começar.'}</span>{!search && <button className="button secondary" onClick={() => setEditor({ record: null })}><Plus size={16} /> Novo {activeSection.singular}</button>}</div> : <div className="table-wrap"><table><thead><tr>{section === 'funcionarios' ? <><th>FUNCIONÁRIO</th><th>PERFIL</th><th>CÓD. VENDEDOR</th><th>CÓD. SUPERVISOR</th></> : section === 'clientes' ? <><th>CLIENTE</th><th>CÓD. CLIENTE</th><th>DOCUMENTO</th><th>ACESSO AO PORTAL</th></> : <><th>VENDEDOR</th><th>CÓD. VENDEDOR</th><th>TELEFONE</th></>}<th className="actions-head">AÇÕES</th></tr></thead><tbody>{paginatedRows.map((row, index) => {
             const id = section === 'funcionarios' ? row.id : section === 'clientes' ? row.CODCLI : row.CODUSUR
             return <tr key={id ?? index}>
-              {section === 'funcionarios' && <><td><div className="identity"><span className="row-avatar">{(row.usuario || '?').slice(0, 1).toUpperCase()}</span><span><strong>{row.usuario}</strong><small>ID {row.id}</small></span></div></td><td><span className="role-pill">{row.role || '—'}</span></td><td>{row.codusur ?? '—'}</td><td>{row.codsupervisor ?? '—'}</td></>}
+              {section === 'funcionarios' && <><td><div className="identity"><span className="row-avatar">{(row.usuario || '?').slice(0, 1).toUpperCase()}</span><span><strong>{row.usuario}</strong><small>ID {row.id}</small></span></div></td><td><span className="role-pill">{ROLES[row.role] || row.role || '—'}</span></td><td>{row.codusur ?? '—'}</td><td>{row.codsupervisor ?? '—'}</td></>}
               {section === 'clientes' && <><td><div className="identity"><span className="row-avatar client">{(row.NOME || '?').slice(0, 1).toUpperCase()}</span><span><strong>{row.NOME || 'Sem nome'}</strong><small>Vendedor {row.CODUSUR ?? '—'}</small></span></div></td><td className="code-cell">{row.CODCLI}</td><td>{row.NUMDOC || '—'}</td><td><div className="permission-cell"><Toggle enabled={Boolean(row.PERMISSAO)} disabled={busyId === row.CODCLI} onChange={() => togglePermission(row)} /><span className={row.PERMISSAO ? 'enabled' : 'disabled'}>{row.PERMISSAO ? 'Ativo' : 'Inativo'}</span></div></td></>}
-              {section === 'vendedores' && <><td><div className="identity">{row.FOTO ? <img className="row-photo" src={row.FOTO} alt="" /> : <span className="row-avatar seller">{(row.NOME || '?').slice(0, 1).toUpperCase()}</span>}<span><strong>{row.NOME || 'Sem nome'}</strong><small>{row.FOTO ? 'Foto cadastrada' : 'Sem foto'}</small></span></div></td><td className="code-cell">{row.CODUSUR}</td><td>{row.TELEFONE || '—'}</td></>}
+              {section === 'vendedores' && <><td><div className="identity">{row.FOTO ? <img className="row-photo" src={api.imageUrl(row.FOTO)} alt="" /> : <span className="row-avatar seller">{(row.NOME || '?').slice(0, 1).toUpperCase()}</span>}<span><strong>{row.NOME || 'Sem nome'}</strong><small>{row.FOTO ? 'Foto cadastrada' : 'Sem foto'}</small></span></div></td><td className="code-cell">{row.CODUSUR}</td><td>{row.TELEFONE || '—'}</td></>}
               <td><div className="row-actions"><button className="icon-button edit" onClick={() => setEditor({ record: row })} aria-label={`Editar ${activeSection.singular}`} title="Editar"><Pencil size={16} /></button><button className="icon-button delete" onClick={() => deleteRecord(row)} disabled={busyId === id} aria-label={`Excluir ${activeSection.singular}`} title="Excluir"><Trash2 size={16} /></button></div></td>
             </tr>
           })}</tbody></table></div>}

@@ -107,8 +107,8 @@ tbody tr:hover { background: #fcfdfb; }
 .login-copy { line-height: 1.55; }
 .login-form { display: grid; gap: 15px; margin-top: 25px; }
 .login-form label, .editor-form > label { display: grid; gap: 6px; color: #4b554d; font-size: 10px; font-weight: 600; }
-.login-form input, .editor-form input:not([type=checkbox]) { width: 100%; height: 39px; padding: 0 11px; outline: none; border: 1px solid #e2e7e2; border-radius: 6px; background: #fff; color: #354038; font-size: 11px; font-weight: 400; }
-.login-form input:focus, .editor-form input:focus { border-color: #8db99a; box-shadow: 0 0 0 3px #18834d0e; }
+.login-form input, .editor-form select, .editor-form input:not([type=checkbox]) { width: 100%; height: 39px; padding: 0 11px; outline: none; border: 1px solid #e2e7e2; border-radius: 6px; background: #fff; color: #354038; font-size: 11px; font-weight: 400; }
+.login-form input:focus, .editor-form select:focus, .editor-form input:focus { border-color: #8db99a; box-shadow: 0 0 0 3px #18834d0e; }
 .login-form input::placeholder { color: #adb4ad; }
 .password-field { position: relative; display: block; }
 .password-field input { padding-right: 39px !important; }
@@ -176,6 +176,7 @@ html[data-theme='dark'] .icon-button.refresh,
 html[data-theme='dark'] .pagination .icon-button { color: #aab4ac; background: #202722; border-color: #333c35; }
 html[data-theme='dark'] .search-box,
 html[data-theme='dark'] .login-form input,
+html[data-theme='dark'] .editor-form select,
 html[data-theme='dark'] .editor-form input:not([type=checkbox]),
 html[data-theme='dark'] .page-summary select { color: #dce4de; background: #141916; border-color: #333c35; }
 html[data-theme='dark'] .search-box input { color: #dce4de; }
